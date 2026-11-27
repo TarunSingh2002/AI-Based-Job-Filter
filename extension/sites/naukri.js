@@ -95,9 +95,13 @@ function naukriNextUrl(link) {
   return url.href;
 }
 
-/** Naukri's total job count for the search, from the tab title ("154 Data Scientist…", "Page 2 - 154 …"). */
+/**
+ * Naukri's total job count for the search, from the tab title. Old style: "154 Data Scientist…" / "Page 2 - 154 …".
+ * Since ~2026-11: "Ai Engineer Jobs - 286 Ai Engineer Job Vacancies In …" (also with "Page 2 - " in front).
+ */
 function naukriTotalJobs() {
-  const match = /^(?:page \d+ - )?([\d,]+)\s/i.exec(document.title || '');
+  const title = document.title || '';
+  const match = /^(?:page \d+ - )?([\d,]+)\s/i.exec(title) || /\s-\s([\d,]+)\s[^-]*\bvacanc/i.exec(title);
   return match ? parseInt(match[1].replace(/,/g, ''), 10) : null;
 }
 
@@ -208,12 +212,46 @@ const naukriAdapter = {
     return null;
   },
 
+  /**
+   * Clicks Naukri's own "Next" link: Naukri's script swaps in the next page without a reload, filters kept.
+   * Loading the next page's address instead is NOT safe: for some searches (a long, comma-separated keyword list
+   * with a location, verified 2026-11-27) Naukri's script throws a directly-loaded "-2?...&jobAge=1" address
+   * away and shows page 1 with no filters at all (700 → 71,553 jobs), even for the address its own Next made.
+   * Only when the click does not move the page do we fall back to loading the address.
+   */
   async nextPage() {
     const next = naukriNextLink();
     if (!next) return 'none';
     const url = naukriNextUrl(next);
-    jfsLog('naukri.next', () => ({ result: 'navigate', href: next.getAttribute('href'), url }));
-    // Filters kept. The engine stores the hand-off, then loads this URL; the next page resumes the run from it.
+    const state = JFScraper.state;
+    const fromPath = location.pathname;
+    const oldCards = [...document.querySelectorAll(NAUKRI_SEL.card)];
+    // Should the click reload the page after all, the new page must still take the run over: store the hand-off
+    // (as the engine does before it navigates) first, and take it back once the page changed in place.
+    state.page += 1;
+    state.handoffAt = Date.now();
+    await JFScraper.save();
+    next.scrollIntoView({ block: 'center' });
+    await jfsSleep(300);
+    next.click();
+    const moved = await jfsWaitFor(
+      () =>
+        location.pathname !== fromPath &&
+        document.querySelectorAll(NAUKRI_SEL.card).length > 0 &&
+        !oldCards.some((card) => card.isConnected),
+      20000,
+      300
+    );
+    // The tab title (job count, checkSearch) can follow the cards a moment later.
+    if (moved) await jfsWaitFor(() => /^page \d+ - /i.test(document.title), 3000, 200);
+    state.page -= 1; // the engine counts the page itself
+    state.handoffAt = null;
+    if (moved) {
+      jfsLog('naukri.next', () => ({ result: 'clicked', href: next.getAttribute('href'), now: location.href, title: document.title }));
+      return 'same-page'; // the engine screens the new cards on this same page
+    }
+    jfsLog('naukri.next', () => ({ result: 'click did not change the page: navigate', href: next.getAttribute('href'), url }));
+    // The engine stores the hand-off, then loads this URL; the next page resumes the run from it.
     return { navigate: url };
   },
 

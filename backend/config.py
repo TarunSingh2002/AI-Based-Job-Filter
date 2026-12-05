@@ -8,6 +8,7 @@ and are not meant to be set in .env.
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
@@ -64,6 +65,10 @@ class Profile(BaseModel):
 
     experience_years: int | float  # whole or fractional years, e.g. 1 or 1.5
     experience_tolerance: int | float = 1
+    # Your highest degree (bachelors, masters or phd). Jobs that only take a higher degree are rejected, and a job
+    # that gives years per degree ("PhD + 1 yr / Master's + 2 yrs / Bachelor's + 3 yrs") is judged on your line.
+    # Absent = the degree filter is off.
+    highest_degree: Literal["bachelors", "masters", "phd"] | None = None
     target_role_families: list[str]  # the ONLY wanted role types; every other family except "unclear" is unwanted
     # Optional seniority filter (decide.check_title_words). Absent or [] = off: a "Senior" / "Lead" title is
     # never rejected for its seniority (the user skips those when applying); years of experience still count.

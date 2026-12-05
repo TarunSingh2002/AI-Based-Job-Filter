@@ -8,6 +8,14 @@ experience_tolerance: 0.5      # accept jobs asking for up to experience_years +
                                #    Glassdoor - also for jobs judged before (saved verdicts are re-checked)
                                # (and jobs capped below experience_years - this, here under 1.5 years, are "overqualified")
 
+# ── Education ─────────────────────────────────────────────────────────────────────────────────────
+highest_degree: bachelors      # SET THIS: bachelors, masters or phd (delete the line to turn the degree filter off)
+                               # -> hidden: jobs that only take a higher degree ("Master's or PhD required",
+                               #    "PhD in CS") - unless they also say "or equivalent experience"
+                               # -> a job that gives years per degree ("PhD + 1 yr, Master's + 2 yrs, Bachelor's + 3+ yrs")
+                               #    is judged on YOUR line only (here Bachelor's + 3 yrs -> above 2.5 -> hidden)
+                               # "Master's preferred" / "PhD a plus" never hides a job.
+
 # ── The positions you want (position first: skills never reject a job) ──────────────────────────
 # Only these role types are wanted. Every other type is unwanted and rejected when the AI is sure
 # (its probabilities for unwanted types add up to >= reject_confidence), however well the skills match.

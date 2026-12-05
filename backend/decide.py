@@ -14,6 +14,7 @@ skills can be learned. The skills answer only feeds the match score that sorts j
 import re
 
 from config import Profile
+from degree import degree_too_high, years_for_degree
 from experience import parse_experience, parse_job_years, parse_title_years
 from providers.base import Answer
 from questions import MIN_YEARS_VALUE, SKILLS_LEVELS
@@ -52,6 +53,44 @@ NOT_FOR_ME_WORDS = {
     "cxo": _title_words(r"ceo|cto|cfo|coo|cio|cdo|cxo|chief"),
 }
 NOT_FOR_ME_REASON = "not for me: "  # reject reason prefix, e.g. "not for me: manager (no years given)"
+DEGREE_REASON = "degree: "  # reject reason prefix, e.g. "degree: needs masters"
+
+
+def job_years(job: dict, profile: Profile) -> tuple[int, int | None] | None:
+    """The years asked of YOU. A job that gives years per degree ("PhD + 1 yr, Master's + 2 yrs, Bachelor's + 3 yrs")
+    is read on your highest_degree line (degree.py); otherwise the card's experience field, then the JD
+    (experience.py). None = no number found, the AI is asked."""
+    if profile.highest_degree:
+        tier_years = years_for_degree(job.get("jd"), profile.highest_degree)
+        if tier_years is not None:
+            return tier_years, None
+    return parse_job_years(job.get("experience_text"), job.get("jd"))
+
+
+def degree_reject_reason(text: str | None, profile: Profile) -> str | None:
+    """"degree: needs masters" when the text only accepts a degree above your highest_degree, else None."""
+    if not profile.highest_degree:
+        return None
+    needed = degree_too_high(text, profile.highest_degree)
+    if needed is None:
+        return None
+    return f"{DEGREE_REASON}needs {needed}"
+
+
+def recheck_degree(verdict: dict, job: dict, profile: Profile) -> dict:
+    """A saved JD pass, re-checked against today's highest_degree (code only, no AI call): a job that only takes a
+    higher degree, or whose line for your degree asks too many years, is served as a reject. So setting
+    highest_degree also hides jobs judged before."""
+    if verdict.get("decision") != "pass" or not profile.highest_degree or not job.get("jd"):
+        return verdict
+    reason = degree_reject_reason(job.get("jd"), profile)
+    if reason:
+        return {**verdict, "decision": "reject", "reason": reason}
+    tier_years = years_for_degree(job.get("jd"), profile.highest_degree)
+    if _needs_too_many_years(tier_years, profile):
+        return {**verdict, "decision": "reject", "reason": f"needs {tier_years}+ yrs ({profile.highest_degree})",
+                "min_years": tier_years}
+    return verdict
 
 
 def not_for_me_level(job: dict, levels: list[str]) -> str | None:
@@ -167,8 +206,11 @@ def check_title_words(job: dict, profile: Profile) -> dict | None:
     None = nothing found, ask the AI (decide_title)."""
     seniority = title_seniority(job["title"]) if profile.allowed_seniority else None
     min_years, max_years = card_years(job)
+    degree_reason = degree_reject_reason(job["title"], profile)  # "Research Scientist (PhD)"
     if seniority and seniority not in profile.allowed_seniority:
         reason = f"{SENIORITY_REASON}{seniority}"
+    elif degree_reason:
+        reason = degree_reason
     elif _needs_too_many_years(min_years, profile):
         reason = f"needs {min_years}+ yrs"
     else:
@@ -198,9 +240,9 @@ def decide_jd(job: dict, answers: dict[str, Answer], profile: Profile) -> dict:
     position_score = min(5, _round_half_up(5 * wanted))  # 0..5 (min: probabilities may add up to 1.0001)
     skills_score = max(0, min(TOP_SKILLS_LEVEL, _round_half_up(skills.score)))  # 0..5 (the level may be fractional)
 
-    # Years: a number read by experience.py (card text first, then JD) beats the AI's reading of it.
-    # The AI's min_years answer only exists when the regex found nothing (see graph.ask_jd).
-    years = parse_job_years(job.get("experience_text"), job.get("jd"))
+    # Years: a number read by code (your degree's line, else the card text, then the JD) beats the AI's reading of
+    # it. The AI's min_years answer only exists when the code found nothing (see graph.ask_jd).
+    years = job_years(job, profile)
     if years:
         min_years, max_years = years
         too_many_years = _needs_too_many_years(min_years, profile)
@@ -225,6 +267,9 @@ def decide_jd(job: dict, answers: dict[str, Answer], profile: Profile) -> dict:
 
     if unwanted >= profile.reject_confidence:
         return verdict("reject", f"role: {top_unwanted} ({unwanted:.2f})", unwanted)
+    degree_reason = degree_reject_reason(job.get("jd"), profile)
+    if degree_reason:
+        return verdict("reject", degree_reason, 1.0)
     if too_many_years:
         return verdict("reject", f"needs {min_years}+ yrs")
     if max_years is not None and max_years < profile.experience_years - profile.experience_tolerance:

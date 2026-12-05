@@ -170,6 +170,7 @@ async def health():
         "model": app.state.provider.model,
         "profile": {
             "experience_years": app.state.profile.experience_years,
+            "highest_degree": app.state.profile.highest_degree,
             "target_role_families": app.state.profile.target_role_families,
         },
     }
@@ -192,6 +193,7 @@ async def screen_jd(req: JdRequest):
     if cached and cached["stage"] == "jd":
         # already done: no AI call, no second CSV row (re-checked against today's experience limit and boxes)
         verdict = decide.recheck_years(cached, app.state.profile)
+        verdict = decide.recheck_degree(verdict, job, app.state.profile)
         return pick(decide.apply_not_for_me(verdict, job, req.not_for_me), JD_RESULT_FIELDS)
 
     # A repost of a job already screened (LinkedIn opens jobs straight into this stage, with no title stage before

@@ -516,9 +516,16 @@ async function checkHealth() {
     return;
   }
   const years = reply.profile && reply.profile.experience_years;
+  const degree = reply.profile && reply.profile.highest_degree;
+  let profileText = "";
+  if (years != null) {
+    profileText = " · profile: " + years + " yrs";
+  }
+  if (degree) {
+    profileText += " · " + degree;
+  }
   box.className = "health ok";
-  box.textContent = "Connected · " + reply.provider + " · " + reply.model
-    + (years != null ? " · profile: " + years + " yrs" : "");
+  box.textContent = "Connected · " + reply.provider + " · " + reply.model + profileText;
 }
 
 

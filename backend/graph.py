@@ -31,7 +31,6 @@ from langgraph.graph import END, START, StateGraph
 import decide
 import questions
 from config import Profile
-from experience import parse_job_years
 from providers.base import Answer, Provider
 from store import Store
 
@@ -77,7 +76,7 @@ def build_graph(provider: Provider, profile: Profile, store: Store):
         The minimum years are only asked when experience.py could not read them: numbers from code
         beat numbers from a model. The JD is cleaned and capped first (questions.clean_jd)."""
         job = state["job"]
-        years_known = parse_job_years(job.get("experience_text"), job.get("jd")) is not None
+        years_known = decide.job_years(job, profile) is not None  # your degree's line counts too
         jd_questions = questions.jd_questions(profile.skills, ask_min_years=not years_known)
         return await ask(questions.jd_state(job), jd_questions)
 
